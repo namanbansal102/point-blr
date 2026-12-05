@@ -1,0 +1,6 @@
+{
+  "name": "PinRoute BLR",
+  "description": "Bengaluru pincode geocoder and shortest-distance last-mile delivery route optimizer powered by Photon and OSRM.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
