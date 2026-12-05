@@ -1,0 +1,7 @@
+{
+  "version": 3,
+  "sources": [],
+  "sections": [
+    {"offset": {"line": 0, "column": 38}, "map": {"version":3,"sources":["../../../../pages/_app.tsx"],"sourcesContent":["import type {AppProps} from 'next/app';\r\nimport '../src/index.css';\r\n\r\nexport default function App({Component, pageProps}: AppProps) {\r\n  return <Component {...pageProps} />;\r\n}\r\n"],"names":["App","Component","pageProps"],"mappings":"iCAGe,SAASA,AAAI,WAACC,CAAS,WAAEC,CAAS,CAAW,EAC1D,MAAO,CAAA,EAAA,EAAA,GAAA,EAACD,EAAAA,CAAW,GAAGC,CAAS,EACjC"}},
+    {"offset": {"line": 0, "column": 136}, "map": {"version":3,"sources":[],"names":[],"mappings":"A"}}]
+}

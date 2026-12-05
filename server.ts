@@ -1,8 +1,5 @@
 import express from 'express';
 import type {Request, Response} from 'express';
-import path from 'path';
-
-const PORT = process.env.PORT ? Number(process.env.PORT) : 3000;
 
 // Bengaluru metropolitan bounding box for strict regional coordinate validation
 const BLR_BOUNDS = {
@@ -607,31 +604,3 @@ function createApiApp() {
 }
 
 export const app = createApiApp();
-
-async function startServer() {
-  if (process.env.NODE_ENV !== 'production') {
-    const {createServer: createViteServer} = await import('vite');
-    const vite = await createViteServer({
-      server: {middlewareMode: true},
-      appType: 'spa',
-    });
-    app.use(vite.middlewares);
-  } else {
-    const distDir = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distDir));
-    app.get('*', (_req: Request, res: Response) => {
-      res.sendFile(path.join(distDir, 'index.html'));
-    });
-  }
-
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`PinRoute BLR server running on http://localhost:${PORT}`);
-  });
-}
-
-const isDirectExecution =
-  process.argv[1] !== undefined && path.resolve(process.argv[1]) === path.resolve('server.ts');
-
-if (isDirectExecution) {
-  void startServer();
-}
