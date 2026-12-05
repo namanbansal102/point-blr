@@ -89,6 +89,15 @@ export default function App() {
             pincodes: pincodesToOptimize,
           }),
         });
+        const contentType = res.headers.get('content-type') || '';
+        if (!contentType.toLowerCase().includes('application/json')) {
+          const responseText = (await res.text()).trim().slice(0, 300);
+          throw new Error(
+            responseText
+              ? `API request failed (${res.status}): ${responseText}`
+              : `API request failed (${res.status}) with a non-JSON response.`,
+          );
+        }
         const data = (await res.json()) as OptimizeResponse & {error?: string};
         if (!res.ok) {
           throw new Error(data.error || 'Failed to optimize Bengaluru routes');

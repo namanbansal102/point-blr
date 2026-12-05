@@ -634,6 +634,9 @@ async function startServer() {
   });
 }
 
-if (!process.env.VERCEL) {
+const isDirectExecution =
+  process.argv[1] !== undefined && path.resolve(process.argv[1]) === __filename;
+
+if (isDirectExecution) {
   void startServer();
 }
