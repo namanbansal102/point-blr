@@ -1,11 +1,6 @@
 import express from 'express';
 import type {Request, Response} from 'express';
-import fs from 'fs';
 import path from 'path';
-import {fileURLToPath} from 'url';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
 
 const PORT = process.env.PORT ? Number(process.env.PORT) : 3000;
 
@@ -622,7 +617,7 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path.resolve(__dirname, 'dist');
+    const distDir = path.resolve(process.cwd(), 'dist');
     app.use(express.static(distDir));
     app.get('*', (_req: Request, res: Response) => {
       res.sendFile(path.join(distDir, 'index.html'));
@@ -635,7 +630,7 @@ async function startServer() {
 }
 
 const isDirectExecution =
-  process.argv[1] !== undefined && path.resolve(process.argv[1]) === __filename;
+  process.argv[1] !== undefined && path.resolve(process.argv[1]) === path.resolve('server.ts');
 
 if (isDirectExecution) {
   void startServer();
