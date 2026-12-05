@@ -19,6 +19,19 @@ function formatFeatureLabel(feature: PhotonFeature): string {
   return unique.join(', ') || 'Bengaluru, Karnataka, India';
 }
 
+function toOriginLocation(feature: PhotonFeature, queryUsed: string): OriginLocation {
+  const [lon, lat] = feature.geometry.coordinates;
+  return {
+    lat: Number(lat.toFixed(6)),
+    lon: Number(lon.toFixed(6)),
+    label: formatFeatureLabel(feature),
+    areaName: feature.properties.district || feature.properties.locality || feature.properties.name,
+    postcode: feature.properties.postcode || null,
+    mode: 'manual',
+    queryUsed,
+  };
+}
+
 function isRawCoordinateInput(val: string): boolean {
   return /^\s*-?\d{1,2}(?:\.\d+)?\s*[,\s]\s*-?\d{1,3}(?:\.\d+)?(?:\s*,\s*Coordinates)?\s*$/i.test(val);
 }
@@ -140,19 +153,10 @@ export function OriginSelector({origin, onSelectOrigin}: OriginSelectorProps) {
       }
 
       if (features.length === 1) {
-        const f = features[0];
-        const [lon, lat] = f.geometry.coordinates;
-        onSelectOrigin({
-          lat: Number(lat.toFixed(6)),
-          lon: Number(lon.toFixed(6)),
-          label: formatFeatureLabel(f),
-          areaName: f.properties.district || f.properties.locality || f.properties.name,
-          postcode: f.properties.postcode || null,
-          mode: 'manual',
-          queryUsed: constructedQuery,
-        });
+        onSelectOrigin(toOriginLocation(features[0], constructedQuery));
       } else {
         setCandidates(features);
+        onSelectOrigin(toOriginLocation(features[0], constructedQuery));
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to fetch location from Photon');
@@ -162,16 +166,7 @@ export function OriginSelector({origin, onSelectOrigin}: OriginSelectorProps) {
   }
 
   function handlePickCandidate(feature: PhotonFeature) {
-    const [lon, lat] = feature.geometry.coordinates;
-    onSelectOrigin({
-      lat: Number(lat.toFixed(6)),
-      lon: Number(lon.toFixed(6)),
-      label: formatFeatureLabel(feature),
-      areaName: feature.properties.district || feature.properties.locality || feature.properties.name,
-      postcode: feature.properties.postcode || null,
-      mode: 'manual',
-      queryUsed: lastQuery || constructedQuery,
-    });
+    onSelectOrigin(toOriginLocation(feature, lastQuery || constructedQuery));
     setCandidates([]);
   }
 
@@ -266,7 +261,7 @@ export function OriginSelector({origin, onSelectOrigin}: OriginSelectorProps) {
       {candidates.length > 0 && (
         <div className="border border-slate-200 rounded-lg divide-y divide-slate-100 bg-white overflow-hidden">
           <div className="px-3 py-1.5 bg-slate-50 text-xs font-medium text-slate-600">
-            Select matching Photon coordinate
+            Best match selected automatically. Choose another result to recalculate.
           </div>
           {candidates.map((feat, idx) => {
             const [lon, lat] = feat.geometry.coordinates;
