@@ -4,6 +4,7 @@ export default function Document() {
   return (
     <Html lang="en">
       <Head>
+        <title>PinRoute BLR — Bengaluru Pincode Route Optimizer</title>
         <meta
           name="description"
           content="Bengaluru pincode geocoder and shortest-distance last-mile delivery route optimizer powered by Photon and OSRM."
