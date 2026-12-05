@@ -8,7 +8,6 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = process.env.PORT ? Number(process.env.PORT) : 3000;
-export const app = express();
 
 // Bengaluru metropolitan bounding box for strict regional coordinate validation
 const BLR_BOUNDS = {
@@ -384,7 +383,8 @@ async function fetchOsrmRouteGeometry(
   }
 }
 
-async function startServer() {
+function createApiApp() {
+  const app = express();
   app.use(express.json({limit: '1mb'}));
 
   // Photon search proxy (uses the exact Photon API + headers, with coordinate reverse fallback)
@@ -608,10 +608,12 @@ async function startServer() {
     res.json({...geometry, fallback: false});
   });
 
-  if (process.env.VERCEL) {
-    return;
-  }
+  return app;
+}
 
+export const app = createApiApp();
+
+async function startServer() {
   if (process.env.NODE_ENV !== 'production') {
     const {createServer: createViteServer} = await import('vite');
     const vite = await createViteServer({
@@ -632,4 +634,6 @@ async function startServer() {
   });
 }
 
-void startServer();
+if (!process.env.VERCEL) {
+  void startServer();
+}
