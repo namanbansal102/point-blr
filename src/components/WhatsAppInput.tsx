@@ -70,10 +70,11 @@ export function WhatsAppInput({
         value={rawMessage}
         onChange={(e) => onChangeRawMessage(e.target.value)}
         rows={6}
-        placeholder="Paste WhatsApp availability message here (e.g. * Bengaluru → 560024, 560028, ...)"
+        placeholder="Paste WhatsApp alert (e.g. * Bengaluru/Bangalore → 560024, 560028, ...)"
         aria-label="WhatsApp stock alert message"
         className="w-full p-3 text-xs leading-relaxed font-mono bg-white border border-slate-200 rounded-lg text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 resize-y"
       />
+      <p className="text-xs text-slate-500">City names Bengaluru, Bangalore, and BLR are accepted.</p>
 
       <div className="space-y-2">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600">

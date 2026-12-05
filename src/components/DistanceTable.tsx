@@ -1,62 +1,72 @@
 import {useMemo, useState} from 'react';
 import {ArrowUpDown, Download, Route, Search} from 'lucide-react';
-import type {PincodeRouteResult} from '../types';
+import type {DeliveryRouteLeg} from '../types';
 
 interface DistanceTableProps {
-  results: PincodeRouteResult[];
+  route: DeliveryRouteLeg[];
   selectedPincode: string | null;
   onSelectPincode: (pincode: string) => void;
   isLoading: boolean;
 }
 
-export function DistanceTable({results, selectedPincode, onSelectPincode, isLoading}: DistanceTableProps) {
+export function DistanceTable({route, selectedPincode, onSelectPincode, isLoading}: DistanceTableProps) {
   const [search, setSearch] = useState('');
-  const [sortMode, setSortMode] = useState<'road' | 'direct'>('road');
+  const [sortMode, setSortMode] = useState<'route' | 'leg' | 'direct'>('route');
 
   const filteredAndSorted = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = q
-      ? results.filter(
+      ? route.filter(
           (r) =>
-            r.pincode.includes(q) ||
-            r.areaName.toLowerCase().includes(q) ||
-            r.displayLabel.toLowerCase().includes(q),
+            (r.toPincode || '').includes(q) ||
+            r.toAreaName.toLowerCase().includes(q) ||
+            r.toLabel.toLowerCase().includes(q) ||
+            r.fromLabel.toLowerCase().includes(q),
         )
-      : [...results];
+      : [...route];
 
     list.sort((a, b) => {
+      if (sortMode === 'route') {
+        return a.order - b.order;
+      }
       if (sortMode === 'direct') {
-        return a.haversineKm - b.haversineKm;
+        return a.directDistanceKm - b.directDistanceKm;
       }
       return a.effectiveDistanceKm - b.effectiveDistanceKm;
     });
 
     return list;
-  }, [results, search, sortMode]);
+  }, [route, search, sortMode]);
 
   function handleExportCsv() {
-    if (results.length === 0) return;
+    if (route.length === 0) return;
     const headers = [
-      'Rank',
-      'Pincode',
-      'Area',
+      'Stop',
+      'From_Pincode',
+      'From_Location',
+      'Destination_Pincode',
+      'Destination_Area',
+      'Destination',
       'Latitude',
       'Longitude',
-      'Road_Distance_km',
+      'Leg_Road_Distance_km',
       'Drive_ETA_min',
-      'Direct_Haversine_km',
-      'Source',
+      'Leg_Direct_Distance_km',
+      'Return_To_Origin',
     ];
-    const rows = results.map((r) => [
-      r.rank,
-      r.pincode,
-      `"${r.areaName.replace(/"/g, '""')}"`,
-      r.lat,
-      r.lon,
+    const rows = route.map((r) => [
+      r.order,
+      r.fromPincode || '',
+      `"${r.fromLabel.replace(/"/g, '""')}"`,
+      r.toPincode || '',
+      `"${r.toAreaName.replace(/"/g, '""')}"`,
+      `"${r.toLabel.replace(/"/g, '""')}"`,
+      r.toLat,
+      r.toLon,
       r.roadDistanceKm ?? '',
       r.durationMin ?? '',
-      r.haversineKm,
-      r.source,
+      r.directDistanceKm,
+      r.isReturnToOrigin,
     ]);
     const csv = [headers.join(','), ...rows.map((row) => row.join(','))].join('\n');
     const blob = new Blob([csv], {type: 'text/csv;charset=utf-8;'});
@@ -72,9 +82,9 @@ export function DistanceTable({results, selectedPincode, onSelectPincode, isLoad
     <div id="pincode-matrix" className="bg-white border border-slate-200 rounded-xl overflow-hidden">
       <div className="px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="text-sm font-semibold text-slate-900">Bengaluru Pincode Distance Matrix</h3>
+          <h3 className="text-sm font-semibold text-slate-900">Recommended Delivery Route</h3>
           <p className="text-xs text-slate-500">
-            All posted Bengaluru pincodes ranked by shortest distance from origin
+            Nearest-next stop order, visiting each resolved pincode once and returning to the origin
           </p>
         </div>
 
@@ -93,14 +103,18 @@ export function DistanceTable({results, selectedPincode, onSelectPincode, isLoad
 
           <button
             type="button"
-            onClick={() => setSortMode((prev) => (prev === 'road' ? 'direct' : 'road'))}
+            onClick={() =>
+              setSortMode((prev) => (prev === 'route' ? 'leg' : prev === 'leg' ? 'direct' : 'route'))
+            }
             className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
           >
             <ArrowUpDown className="w-3.5 h-3.5 text-slate-500" />
-            <span>Sort: {sortMode === 'road' ? 'Road Distance' : 'Direct Distance'}</span>
+            <span>
+              Order: {sortMode === 'route' ? 'Delivery Route' : sortMode === 'leg' ? 'Leg Distance' : 'Direct Distance'}
+            </span>
           </button>
 
-          {results.length > 0 && (
+          {route.length > 0 && (
             <button
               type="button"
               onClick={handleExportCsv}
@@ -125,81 +139,85 @@ export function DistanceTable({results, selectedPincode, onSelectPincode, isLoad
             </div>
           ))}
         </div>
-      ) : results.length === 0 ? (
+      ) : route.length === 0 ? (
         <div className="px-6 py-12 text-center text-sm text-slate-500">
-          Run route optimization to rank all Bengaluru pincodes by shortest road and direct distance.
+          Run route optimization to create a multi-stop delivery route.
         </div>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-medium text-slate-500">
-                <th className="py-2.5 px-4">Rank</th>
-                <th className="py-2.5 px-3">Pincode</th>
-                <th className="py-2.5 px-3">Bengaluru Locality</th>
-                <th className="py-2.5 px-3">Coordinates</th>
-                <th className="py-2.5 px-3 text-right">Road Distance</th>
+                <th className="py-2.5 px-4">Stop</th>
+                <th className="py-2.5 px-3">From</th>
+                <th className="py-2.5 px-3">Destination</th>
+                <th className="py-2.5 px-3 text-right">Leg Distance</th>
                 <th className="py-2.5 px-3 text-right">Drive ETA</th>
                 <th className="py-2.5 px-3 text-right">Direct (km)</th>
-                <th className="py-2.5 px-4 text-right">Route</th>
+                <th className="py-2.5 px-4 text-right">Stop</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
               {filteredAndSorted.map((row) => {
-                const isWinner = row.rank === 1;
-                const isSelected = row.pincode === selectedPincode;
+                const destinationPincode = row.toPincode;
+                const isSelected = destinationPincode !== null && destinationPincode === selectedPincode;
                 return (
                   <tr
-                    key={row.pincode}
-                    onClick={() => onSelectPincode(row.pincode)}
-                    className={`cursor-pointer transition-colors ${
+                    key={`${row.order}-${row.toPincode || 'origin'}`}
+                    onClick={() => {
+                      if (destinationPincode) onSelectPincode(destinationPincode);
+                    }}
+                    className={`${destinationPincode ? 'cursor-pointer' : ''} transition-colors ${
                       isSelected
                         ? 'bg-blue-50/70'
-                        : isWinner
-                          ? 'bg-emerald-50/40 hover:bg-emerald-50/70'
+                        : row.isReturnToOrigin
+                          ? 'bg-slate-50 text-slate-600'
                           : 'hover:bg-slate-50'
                     }`}
                   >
                     <td className="py-2.5 px-4 font-mono tabular-nums font-semibold text-slate-700">
-                      #{row.rank}
+                      {row.isReturnToOrigin ? 'Return' : `#${row.order}`}
                     </td>
-                    <td className="py-2.5 px-3 font-mono tabular-nums font-semibold text-slate-900">
-                      {row.pincode}
-                      {isWinner && (
-                        <span className="ml-2 text-[11px] font-sans font-semibold text-emerald-700">
-                          Nearest
-                        </span>
-                      )}
+                    <td className="py-2.5 px-3 text-slate-600 max-w-[220px] truncate" title={row.fromLabel}>
+                      {row.fromPincode ? `${row.fromPincode} · ` : 'Starting point · '}
+                      {row.fromLabel}
                     </td>
-                    <td className="py-2.5 px-3 text-slate-700 max-w-[220px] truncate" title={row.displayLabel}>
-                      {row.areaName}
-                    </td>
-                    <td className="py-2.5 px-3 font-mono tabular-nums text-slate-500">
-                      {row.lat.toFixed(4)}, {row.lon.toFixed(4)}
+                    <td className="py-2.5 px-3 text-slate-700 max-w-[320px]" title={row.toLabel}>
+                      <div className="font-semibold">
+                        {row.toPincode ? `${row.toPincode} · ` : ''}
+                        {row.toAreaName}
+                      </div>
+                      <div className="truncate text-[11px] text-slate-500">{row.toLabel}</div>
                     </td>
                     <td className="py-2.5 px-3 text-right font-mono tabular-nums font-semibold text-slate-900">
-                      {row.roadDistanceKm !== null ? `${row.roadDistanceKm.toFixed(2)} km` : '—'}
+                      {row.roadDistanceKm !== null
+                        ? `${row.roadDistanceKm.toFixed(2)} km road`
+                        : `${row.directDistanceKm.toFixed(2)} km direct`}
                     </td>
                     <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-600">
                       {row.durationMin !== null ? `${row.durationMin.toFixed(0)} min` : '—'}
                     </td>
                     <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-500">
-                      {row.haversineKm.toFixed(2)} km
+                      {row.directDistanceKm.toFixed(2)} km
                     </td>
                     <td className="py-2.5 px-4 text-right">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onSelectPincode(row.pincode);
-                        }}
-                        className={`inline-flex items-center gap-1 font-medium whitespace-nowrap ${
-                          isSelected ? 'text-blue-700' : 'text-slate-600 hover:text-slate-900'
-                        }`}
-                      >
-                        <Route className="w-3.5 h-3.5" />
-                        <span>{isSelected ? 'Active' : 'Inspect'}</span>
-                      </button>
+                      {destinationPincode ? (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onSelectPincode(destinationPincode);
+                          }}
+                          className={`inline-flex items-center gap-1 font-medium whitespace-nowrap ${
+                            isSelected ? 'text-blue-700' : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          <Route className="w-3.5 h-3.5" />
+                          <span>{isSelected ? 'Active' : 'Inspect'}</span>
+                        </button>
+                      ) : (
+                        <span className="text-slate-500">Finish</span>
+                      )}
                     </td>
                   </tr>
                 );

@@ -57,6 +57,22 @@ export interface PincodeRouteResult {
   rank: number;
 }
 
+export interface DeliveryRouteLeg {
+  order: number;
+  fromPincode: string | null;
+  fromLabel: string;
+  toPincode: string | null;
+  toAreaName: string;
+  toLabel: string;
+  toLat: number;
+  toLon: number;
+  roadDistanceKm: number | null;
+  durationMin: number | null;
+  directDistanceKm: number;
+  effectiveDistanceKm: number;
+  isReturnToOrigin: boolean;
+}
+
 export interface RouteGeometry {
   coordinates: Array<[number, number]>; // [lat, lon]
   distanceKm: number;
@@ -72,6 +88,10 @@ export interface OptimizeResponse {
   };
   nearest: PincodeRouteResult;
   results: PincodeRouteResult[];
+  route: DeliveryRouteLeg[];
+  totalDistanceKm: number;
+  totalDurationMin: number | null;
+  returnToOrigin: boolean;
   unresolvedPincodes: string[];
   shortestRouteGeometry: RouteGeometry | null;
   routingProvider: string;

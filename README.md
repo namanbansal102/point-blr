@@ -28,3 +28,8 @@ The UI is served from `/`. API endpoints are implemented as Next.js Pages Router
 - `GET /api/route`
 
 Vercel detects the Next.js framework and deploys these routes with the application.
+
+The delivery planner builds a driving-distance matrix for the origin and resolved pincodes, then visits the nearest
+unvisited stop at each step and returns to the origin. This nearest-next route is a practical heuristic, not a guarantee
+of the globally shortest possible tour. OSRM supplies driving distances and times; straight-line distance is used when
+road routing is unavailable.

@@ -1,20 +1,6 @@
 import type {ParsedRegionSummary, ParsedStockAlert} from '../types';
 
-export const SAMPLE_WHATSAPP_MESSAGE = `✅ Available Locations
-🛒 Nothing 4A | 8GB | 256GB | Blue (1 pc)
-💵 Price: ₹34,789 (MRP ₹62,999)
-📦 URL: https://www.zepto.com/pn/nothing-4a-8gb-256gb-blue/pvid/03770cef-e694-48c3-aea7-8f15a72031b6?marketplaceType=SUPERSAVER
-
-* Bengaluru → 560024, 560028, 560029, 560032, 560034, 560035, 560037, 560038, 560043, 560049, 560051, 560060, 560061, 560062, 560064, 560066, 560067, 560068, 560070, 560075, 560076, 560078, 560087, 560094, 560098, 560099, 560100, 560102, 560103
-* Chennai → 600002, 600004, 600012, 600015, 600017, 600026, 600034, 600042, 600045, 600048, 600061, 600100, 600117, 603202
-* Gurugram → 122001, 122006
-* Hyderabad → 500003, 500007, 500008, 500010, 500013, 500014, 500017, 500018, 500019, 500020, 500024, 500027, 500028, 500029, 500032, 500033, 500035, 500037, 500039, 500043, 500047, 500049, 500050, 500055, 500056, 500061, 500062, 500068, 500070, 500072, 500074, 500076, 500079, 500081, 500083, 500084, 500089, 500090, 500094, 500098, 501505, 502032, 502325
-* Kochi → 682021, 682024, 682025, 682030, 682042, 683104
-* Mumbai → 400012, 400014, 400053, 400058, 400064, 400601, 400607, 400610, 400615, 410206, 410209
-* SAS Nagar → 140507, 140603
-
-🕐 Checked 719 stores, in stock in 107 pincodes.
-⚠️ 52 of 771 stores were not checked (no answer).`;
+export const SAMPLE_WHATSAPP_MESSAGE = ``;
 
 export function parseWhatsAppStockAlert(rawText: string): ParsedStockAlert {
   const lines = rawText
@@ -49,7 +35,7 @@ export function parseWhatsAppStockAlert(rawText: string): ParsedStockAlert {
       continue;
     }
 
-    // Match structured region lines like "* Bengaluru → 560024, 560028..." or "Bengaluru: 560024, ..."
+    // Match structured region lines using Bengaluru, Bangalore, or BLR as the city name.
     const regionMatch = line.match(/^[*\-•]?\s*([A-Za-z][A-Za-z\s.]+?)\s*(?:→|->|:)\s*(.+)$/);
     if (regionMatch) {
       hasExplicitRegionLines = true;

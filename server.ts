@@ -1,5 +1,6 @@
 import express from 'express';
 import type {Request, Response} from 'express';
+import type {DeliveryRouteLeg, PincodeRouteResult} from './src/types';
 
 // Bengaluru metropolitan bounding box for strict regional coordinate validation
 const BLR_BOUNDS = {
@@ -60,20 +61,6 @@ interface GeocodedPincode {
   areaName: string;
   displayLabel: string;
   source: 'photon' | 'nominatim';
-}
-
-interface PincodeRouteResult {
-  pincode: string;
-  lat: number;
-  lon: number;
-  areaName: string;
-  displayLabel: string;
-  source: 'photon' | 'nominatim';
-  haversineKm: number;
-  roadDistanceKm: number | null;
-  durationMin: number | null;
-  effectiveDistanceKm: number;
-  rank: number;
 }
 
 const searchCache = new Map<string, {ts: number; data: PhotonCollection}>();
@@ -302,22 +289,23 @@ async function mapWithConcurrency<T, R>(
 }
 
 async function fetchOsrmMatrix(
-  origin: {lat: number; lon: number},
-  destinations: Array<{lat: number; lon: number}>,
-): Promise<{distances: Array<number | null>; durations: Array<number | null>} | null> {
-  if (destinations.length === 0) {
+  points: Array<{lat: number; lon: number}>,
+): Promise<{distances: Array<Array<number | null>>; durations: Array<Array<number | null>>} | null> {
+  if (points.length === 0) {
     return {distances: [], durations: []};
   }
 
-  // Chunk destinations at 45 per OSRM Table API call to keep URL length safe
+  const coordinates = points.map((point) => `${point.lon},${point.lat}`).join(';');
+  const indices = points.map((_, index) => index);
+  const distances = points.map(() => new Array<number | null>(points.length).fill(null));
+  const durations = points.map(() => new Array<number | null>(points.length).fill(null));
   const CHUNK_SIZE = 45;
-  const allDistances: Array<number | null> = [];
-  const allDurations: Array<number | null> = [];
 
-  for (let i = 0; i < destinations.length; i += CHUNK_SIZE) {
-    const chunk = destinations.slice(i, i + CHUNK_SIZE);
-    const coordList = [`${origin.lon},${origin.lat}`, ...chunk.map((d) => `${d.lon},${d.lat}`)].join(';');
-    const url = `https://router.project-osrm.org/table/v1/driving/${coordList}?sources=0&annotations=distance,duration`;
+  for (let start = 0; start < points.length; start += CHUNK_SIZE) {
+    const destinationIndices = indices.slice(start, start + CHUNK_SIZE);
+    const url =
+      `https://router.project-osrm.org/table/v1/driving/${coordinates}` +
+      `?sources=${indices.join(';')}&destinations=${destinationIndices.join(';')}&annotations=distance,duration`;
     try {
       const res = await fetchWithTimeout(url, {Accept: 'application/json'}, 10000);
       if (!res.ok) {
@@ -328,18 +316,30 @@ async function fetchOsrmMatrix(
         distances?: Array<Array<number | null>>;
         durations?: Array<Array<number | null>>;
       };
-      if (data.code !== 'Ok' || !data.distances?.[0] || !data.durations?.[0]) {
+      if (
+        data.code !== 'Ok' ||
+        data.distances?.length !== points.length ||
+        data.durations?.length !== points.length
+      ) {
         return null;
       }
-      // Index 0 is origin->origin; indices 1..N are origin->destination
-      allDistances.push(...data.distances[0].slice(1));
-      allDurations.push(...data.durations[0].slice(1));
+      for (let sourceIndex = 0; sourceIndex < points.length; sourceIndex += 1) {
+        const distanceRow = data.distances[sourceIndex];
+        const durationRow = data.durations[sourceIndex];
+        if (distanceRow.length !== destinationIndices.length || durationRow.length !== destinationIndices.length) {
+          return null;
+        }
+        destinationIndices.forEach((destinationIndex, chunkIndex) => {
+          distances[sourceIndex][destinationIndex] = distanceRow[chunkIndex];
+          durations[sourceIndex][destinationIndex] = durationRow[chunkIndex];
+        });
+      }
     } catch {
       return null;
     }
   }
 
-  return {distances: allDistances, durations: allDurations};
+  return {distances, durations};
 }
 
 async function fetchOsrmRouteGeometry(
@@ -466,6 +466,7 @@ function createApiApp() {
     const body = req.body as {
       origin?: {lat?: number; lon?: number; label?: string};
       pincodes?: string[];
+      returnToOrigin?: boolean;
     };
 
     const lat = Number(body?.origin?.lat);
@@ -514,27 +515,43 @@ function createApiApp() {
         return;
       }
 
-      const matrix = await fetchOsrmMatrix({lat, lon}, resolved);
+      const points = [{lat, lon}, ...resolved.map(({lat, lon}) => ({lat, lon}))];
+      const matrix = await fetchOsrmMatrix(points);
+      const originLabel = body?.origin?.label || `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+      const returnToOrigin = body?.returnToOrigin === true;
 
-      const combined: Omit<PincodeRouteResult, 'rank'>[] = resolved.map((geo, idx) => {
-        const directKm = haversineKm(lat, lon, geo.lat, geo.lon);
-        const roadMeters = matrix?.distances?.[idx] ?? null;
-        const durationSec = matrix?.durations?.[idx] ?? null;
+      function getLegMetrics(fromIndex: number, toIndex: number) {
+        const from = points[fromIndex];
+        const to = points[toIndex];
+        const directDistanceKm = haversineKm(from.lat, from.lon, to.lat, to.lon);
+        const roadMeters = matrix?.distances[fromIndex]?.[toIndex] ?? null;
+        const durationSeconds = matrix?.durations[fromIndex]?.[toIndex] ?? null;
         const roadDistanceKm =
           typeof roadMeters === 'number' && Number.isFinite(roadMeters)
             ? Number((roadMeters / 1000).toFixed(2))
             : null;
         const durationMin =
-          typeof durationSec === 'number' && Number.isFinite(durationSec)
-            ? Number((durationSec / 60).toFixed(1))
+          typeof durationSeconds === 'number' && Number.isFinite(durationSeconds)
+            ? Number((durationSeconds / 60).toFixed(1))
             : null;
 
         return {
-          ...geo,
-          haversineKm: directKm,
           roadDistanceKm,
           durationMin,
-          effectiveDistanceKm: roadDistanceKm ?? directKm,
+          directDistanceKm,
+          effectiveDistanceKm: roadDistanceKm ?? directDistanceKm,
+        };
+      }
+
+      const combined: Omit<PincodeRouteResult, 'rank'>[] = resolved.map((geo, idx) => {
+        const leg = getLegMetrics(0, idx + 1);
+
+        return {
+          ...geo,
+          haversineKm: leg.directDistanceKm,
+          roadDistanceKm: leg.roadDistanceKm,
+          durationMin: leg.durationMin,
+          effectiveDistanceKm: leg.effectiveDistanceKm,
         };
       });
 
@@ -547,18 +564,86 @@ function createApiApp() {
 
       const nearest = ranked[0];
       const shortestRouteGeometry = await fetchOsrmRouteGeometry({lat, lon}, nearest);
+      const remaining = new Set(resolved.map((_, index) => index + 1));
+      const route: DeliveryRouteLeg[] = [];
+      let currentIndex = 0;
+      let cumulativeDistanceKm = 0;
+      let cumulativeDurationMin = 0;
+      let hasCompleteDuration = true;
+
+      while (remaining.size > 0) {
+        let nextIndex = -1;
+        let shortestDistanceKm = Number.POSITIVE_INFINITY;
+        for (const candidateIndex of remaining) {
+          const distanceKm = getLegMetrics(currentIndex, candidateIndex).effectiveDistanceKm;
+          if (distanceKm < shortestDistanceKm) {
+            shortestDistanceKm = distanceKm;
+            nextIndex = candidateIndex;
+          }
+        }
+
+        const next = resolved[nextIndex - 1];
+        const leg = getLegMetrics(currentIndex, nextIndex);
+        cumulativeDistanceKm = Number((cumulativeDistanceKm + leg.effectiveDistanceKm).toFixed(2));
+        if (leg.durationMin === null) {
+          hasCompleteDuration = false;
+        } else {
+          cumulativeDurationMin += leg.durationMin;
+        }
+        route.push({
+          order: route.length + 1,
+          fromPincode: currentIndex === 0 ? null : resolved[currentIndex - 1].pincode,
+          fromLabel: currentIndex === 0 ? originLabel : resolved[currentIndex - 1].displayLabel,
+          toPincode: next.pincode,
+          toAreaName: next.areaName,
+          toLabel: next.displayLabel,
+          toLat: next.lat,
+          toLon: next.lon,
+          ...leg,
+          isReturnToOrigin: false,
+        });
+        remaining.delete(nextIndex);
+        currentIndex = nextIndex;
+      }
+
+      if (returnToOrigin) {
+        const lastStop = resolved[currentIndex - 1];
+        const leg = getLegMetrics(currentIndex, 0);
+        cumulativeDistanceKm = Number((cumulativeDistanceKm + leg.effectiveDistanceKm).toFixed(2));
+        if (leg.durationMin === null) {
+          hasCompleteDuration = false;
+        } else {
+          cumulativeDurationMin += leg.durationMin;
+        }
+        route.push({
+          order: route.length + 1,
+          fromPincode: lastStop.pincode,
+          fromLabel: lastStop.displayLabel,
+          toPincode: null,
+          toAreaName: 'Starting origin',
+          toLabel: originLabel,
+          toLat: lat,
+          toLon: lon,
+          ...leg,
+          isReturnToOrigin: true,
+        });
+      }
 
       res.json({
         origin: {
           lat,
           lon,
-          label: body?.origin?.label || `${lat.toFixed(5)}, ${lon.toFixed(5)}`,
+          label: originLabel,
         },
         nearest,
         results: ranked,
+        route,
+        totalDistanceKm: cumulativeDistanceKm,
+        totalDurationMin: hasCompleteDuration ? Number(cumulativeDurationMin.toFixed(1)) : null,
+        returnToOrigin,
         unresolvedPincodes,
         shortestRouteGeometry,
-        routingProvider: matrix ? 'OSRM Road Network + Haversine' : 'Haversine Geodesic',
+        routingProvider: matrix ? 'OSRM Road Network + Haversine fallback' : 'Haversine Geodesic',
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Route optimization failed';

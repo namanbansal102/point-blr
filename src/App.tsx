@@ -6,6 +6,16 @@ import {WhatsAppInput} from './components/WhatsAppInput';
 import type {OptimizeResponse, OriginLocation} from './types';
 import {parseWhatsAppStockAlert, SAMPLE_WHATSAPP_MESSAGE} from './utils/whatsappParser';
 
+function getDirectionsUrl(optimization: OptimizeResponse): string {
+  const coordinates = [
+    `${optimization.origin.lat},${optimization.origin.lon}`,
+    ...optimization.route.map((leg) => `${leg.toLat},${leg.toLon}`),
+  ];
+  return `https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route=${encodeURIComponent(
+    coordinates.join(';'),
+  )}`;
+}
+
 const DEFAULT_ORIGIN: OriginLocation = {
   lat: 12.961,
   lon: 77.6387,
@@ -87,6 +97,7 @@ export default function App() {
               label: targetOrigin.label,
             },
             pincodes: pincodesToOptimize,
+            returnToOrigin: true,
           }),
         });
         const contentType = res.headers.get('content-type') || '';
@@ -125,15 +136,21 @@ export default function App() {
   function handleCopyShortestSummary() {
     if (!optimization) return;
     const n = optimization.nearest;
-    const roadStr = n.roadDistanceKm !== null ? `${n.roadDistanceKm.toFixed(2)} km road` : `${n.haversineKm.toFixed(2)} km direct`;
-    const etaStr = n.durationMin !== null ? ` (${n.durationMin.toFixed(0)} min)` : '';
+    const routeLines = optimization.route.map((leg) => {
+      const destination = leg.isReturnToOrigin
+        ? 'Return to origin'
+        : `${leg.toPincode} — ${leg.toAreaName}`;
+      const eta = leg.durationMin === null ? '' : `, ${leg.durationMin.toFixed(0)} min`;
+      return `${leg.order}. ${destination}: ${leg.effectiveDistanceKm.toFixed(2)} km${eta}`;
+    });
     const text = [
-      `Nearest Bengaluru Stock Pincode: ${n.pincode} (${n.areaName})`,
-      `Shortest Distance: ${roadStr}${etaStr} · Direct: ${n.haversineKm.toFixed(2)} km`,
-      `Destination Coordinates: ${n.lat.toFixed(5)}, ${n.lon.toFixed(5)}`,
-      `From Origin: ${optimization.origin.lat.toFixed(5)}, ${optimization.origin.lon.toFixed(5)}`,
+      `Delivery route starts at ${n.pincode} (${n.areaName})`,
+      `Total drive time: ${
+        optimization.totalDurationMin === null ? 'unavailable' : `${optimization.totalDurationMin.toFixed(0)} min`
+      }`,
+      ...routeLines,
       parsed.productTitle ? `Item: ${parsed.productTitle}` : null,
-      `Route Map: https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route=${optimization.origin.lat}%2C${optimization.origin.lon}%3B${n.lat}%2C${n.lon}`,
+      `Directions: ${getDirectionsUrl(optimization)}`,
     ]
       .filter(Boolean)
       .join('\n');
@@ -174,7 +191,7 @@ export default function App() {
             className="px-4 py-2 text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1.5"
           >
             {isOptimizing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Route className="w-3.5 h-3.5" />}
-            <span>{isOptimizing ? 'Optimizing...' : 'Find Nearest Pincode'}</span>
+            <span>{isOptimizing ? 'Planning route...' : 'Plan Delivery Route'}</span>
           </button>
         </div>
       </header>
@@ -191,8 +208,8 @@ export default function App() {
                 Bengaluru Pincode Route Optimizer
               </h1>
               <p className="text-xs text-slate-500 leading-relaxed">
-                Fetch coordinates via Photon API, isolate Bengaluru 560xxx pincodes from WhatsApp alerts, and rank the
-                shortest delivery route.
+                Fetch coordinates via Photon API, isolate Bengaluru 560xxx pincodes from WhatsApp alerts, and plan a
+                route through every delivery stop.
               </p>
             </div>
 
@@ -236,8 +253,8 @@ export default function App() {
               {isOptimizing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Navigation className="w-4 h-4" />}
               <span>
                 {isOptimizing
-                  ? `Calculating ${activePincodes.length} Bengaluru Routes...`
-                  : `Find Shortest Distance (${activePincodes.length} Pincodes)`}
+                  ? `Planning ${activePincodes.length} Bengaluru Stops...`
+                  : `Plan Delivery Route (${activePincodes.length} Pincodes)`}
               </span>
             </button>
           </aside>
@@ -257,11 +274,11 @@ export default function App() {
                   <div className="flex flex-wrap items-start justify-between gap-4">
                     <div className="space-y-1 min-w-0">
                       <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                        <span className="font-semibold text-emerald-700">Shortest Distance Match</span>
+                        <span className="font-semibold text-emerald-700">First Delivery Stop</span>
                         <span aria-hidden="true">·</span>
-                        <span>Bengaluru Region Only</span>
+                        <span>Nearest-next route</span>
                         <span aria-hidden="true">·</span>
-                        <span>{optimization.routingProvider}</span>
+                        <span>{optimization.returnToOrigin ? 'Returns to origin' : 'One-way route'}</span>
                       </div>
 
                       <h2 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight tabular-nums">
@@ -284,11 +301,11 @@ export default function App() {
                         ) : (
                           <Copy className="w-3.5 h-3.5 text-slate-500" />
                         )}
-                        <span>{copiedSummary ? 'Copied' : 'Copy Result'}</span>
+                        <span>{copiedSummary ? 'Copied' : 'Copy Route'}</span>
                       </button>
 
                       <a
-                        href={`https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route=${optimization.origin.lat}%2C${optimization.origin.lon}%3B${nearest.lat}%2C${nearest.lon}`}
+                        href={getDirectionsUrl(optimization)}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-xs font-medium text-white inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
@@ -300,9 +317,9 @@ export default function App() {
                   </div>
 
                   {/* Single-level hairline metric strip */}
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-4 border-t border-slate-100">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 pt-4 border-t border-slate-100">
                     <div>
-                      <div className="text-xs text-slate-500">Shortest Road Distance</div>
+                      <div className="text-xs text-slate-500">First Leg Distance</div>
                       <div className="mt-0.5 text-xl font-bold font-mono tabular-nums text-emerald-700">
                         {nearest.roadDistanceKm !== null
                           ? `${nearest.roadDistanceKm.toFixed(2)} km`
@@ -310,21 +327,17 @@ export default function App() {
                       </div>
                     </div>
                     <div>
-                      <div className="text-xs text-slate-500">Estimated Drive Time</div>
+                      <div className="text-xs text-slate-500">Total Drive Time</div>
                       <div className="mt-0.5 text-xl font-bold font-mono tabular-nums text-slate-900">
-                        {nearest.durationMin !== null ? `${nearest.durationMin.toFixed(0)} min` : '—'}
+                        {optimization.totalDurationMin !== null
+                          ? `${optimization.totalDurationMin.toFixed(0)} min`
+                          : '—'}
                       </div>
                     </div>
                     <div>
-                      <div className="text-xs text-slate-500">Direct Distance</div>
-                      <div className="mt-0.5 text-xl font-bold font-mono tabular-nums text-slate-900">
-                        {nearest.haversineKm.toFixed(2)} km
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-xs text-slate-500">Pincode Coordinates</div>
+                      <div className="text-xs text-slate-500">Delivery Stops</div>
                       <div className="mt-1 text-sm font-semibold font-mono tabular-nums text-slate-800">
-                        {nearest.lat.toFixed(5)}, {nearest.lon.toFixed(5)}
+                        {optimization.route.filter((leg) => !leg.isReturnToOrigin).length} + return
                       </div>
                     </div>
                   </div>
@@ -353,15 +366,15 @@ export default function App() {
                   <h2 className="text-base font-semibold text-slate-900">Ready to Optimize Bengaluru Routes</h2>
                   <p className="text-xs text-slate-500 max-w-md mx-auto">
                     Select your current GPS location or enter a Bengaluru address on the left, paste your WhatsApp stock
-                    alert, and calculate the nearest pincode.
+                    alert, and plan a route through every matching pincode.
                   </p>
                 </div>
               )}
             </section>
 
-            {/* Full Ranked Distance Matrix */}
+            {/* Multi-stop delivery route */}
             <DistanceTable
-              results={optimization?.results || []}
+              route={optimization?.route || []}
               selectedPincode={selectedPincode}
               onSelectPincode={(pin) => void handleSelectPincode(pin)}
               isLoading={isOptimizing}
